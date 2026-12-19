@@ -279,7 +279,7 @@ sensor:
       web_server:
         sorting_group_id: grp_main
         sorting_weight: 12
-    battery_voltage:
+    total_voltage:
       name: "BMS Voltage (Напряжение АКБ)"
       id: bms_v
       web_server:
