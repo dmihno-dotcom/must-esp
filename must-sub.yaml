@@ -81,7 +81,7 @@ ble_client:
 jk_bms_ble:
   - id: bms0
     ble_client_id: ble_bms0
-    protocol_version: JK02_24S
+    protocol_version: JK02_32S
     throttle: 5s
 
 globals:
@@ -285,7 +285,7 @@ sensor:
       web_server:
         sorting_group_id: grp_main
         sorting_weight: 13
-    battery_power:
+    power:
       name: "BMS Power (Мощность АКБ)"
       id: bms_power
       web_server:
@@ -560,8 +560,8 @@ interval:
 
           float pv = id(must_pv_power).state;
           float load = id(must_load_power).state;
-          float v = id(bms_v).has_state() ? id(bms_v).state : id(must_bat_v).state;
-          float soc = id(bms_soc).has_state() ? id(bms_soc).state : 100.0;
+          float v = (id(bms_v).has_state() && id(bms_v).state > 15.0) ? id(bms_v).state : id(must_bat_v).state;
+          float soc = (id(bms_soc).has_state() && id(bms_soc).state > 1.0) ? id(bms_soc).state : 100.0;
           auto mode_idx = id(must_work_mode).active_index();
 
           float v_on = id(cfg_v_sol_on).state;
