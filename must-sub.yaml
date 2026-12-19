@@ -16,6 +16,7 @@ wifi:
 
 captive_portal:
 api:
+  reboot_timeout: 0s
 ota:
   - platform: esphome
 
@@ -448,6 +449,8 @@ number:
     name: "Must Max AC Charge Current (Ток сети)"
     id: must_ac_charge_a
     address: 20125
+    filters:
+      - multiply: 0.1
     value_type: U_WORD
     unit_of_measurement: "A"
     min_value: 2
@@ -461,6 +464,8 @@ number:
     modbus_controller_id: must_inverter
     name: "Must Max Total Charge Current (Общий ток)"
     address: 20127
+    filters:
+      - multiply: 0.1
     value_type: U_WORD
     unit_of_measurement: "A"
     min_value: 10
