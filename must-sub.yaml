@@ -461,7 +461,6 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: must_inverter
-      sorting_weight: 22
 
   # --- Настраиваемые с телефона пороги имитации SUB ---
   - platform: template
