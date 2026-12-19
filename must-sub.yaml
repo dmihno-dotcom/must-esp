@@ -373,7 +373,7 @@ sensor:
     unit_of_measurement: "V"
     value_type: U_WORD
     filters:
-      - multiply: 10
+      - multiply: 0.1
     web_server:
       sorting_group_id: grp_inverter
       sorting_weight: 10
@@ -398,7 +398,7 @@ sensor:
     unit_of_measurement: "V"
     value_type: U_WORD
     filters:
-      - multiply: 10
+      - multiply: 0.1
     web_server:
       sorting_group_id: grp_inverter
       sorting_weight: 12
