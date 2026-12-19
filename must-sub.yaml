@@ -50,19 +50,13 @@ logger:
 
 external_components:
   - source: github://syssi/esphome-jk-bms@main
-    components: [jk_modbus, jk_bms]
+    components: [jk_bms_ble]
 
 uart:
   - id: uart_must
     tx_pin: GPIO25
     rx_pin: GPIO26
     baud_rate: 19200
-
-  - id: uart_bms
-    tx_pin: GPIO21
-    rx_pin: GPIO22
-    baud_rate: 115200
-    rx_buffer_size: 384
 
 modbus:
   id: modbus_must
@@ -75,14 +69,18 @@ modbus_controller:
     modbus_id: modbus_must
     update_interval: 5s
 
-jk_modbus:
-  - id: jk_modbus_bms
-    uart_id: uart_bms
+esp32_ble_tracker:
+  scan_parameters:
+    active: false
 
-jk_bms:
+ble_client:
+  - mac_address: "C8:47:80:4F:57:53"
+    id: ble_bms0
+
+jk_bms_ble:
   - id: bms0
-    jk_modbus_id: jk_modbus_bms
-    update_interval: 5s
+    ble_client_id: ble_bms0
+    throttle: 5s
 
 globals:
   - id: sun_ready_ticks
@@ -102,8 +100,8 @@ text_sensor:
       sorting_group_id: grp_main
       sorting_weight: 0
 
-  - platform: jk_bms
-    jk_bms_id: bms0
+  - platform: jk_bms_ble
+    jk_bms_ble_id: bms0
     errors:
       name: "BMS Ошибки"
       web_server:
@@ -120,8 +118,8 @@ switch:
       sorting_group_id: grp_main
       sorting_weight: 1
 
-  - platform: jk_bms
-    jk_bms_id: bms0
+  - platform: jk_bms_ble
+    jk_bms_ble_id: bms0
     charging:
       name: "BMS Разрешить заряд"
       web_server:
@@ -270,9 +268,9 @@ sensor:
       sorting_group_id: grp_energy
       sorting_weight: 4
 
-  # --- Датчики JK-B2A8S20P (7S LG Chem E63) ---
-  - platform: jk_bms
-    jk_bms_id: bms0
+  # --- Датчики JK-B2A8S20P по Bluetooth BLE ---
+  - platform: jk_bms_ble
+    jk_bms_ble_id: bms0
     state_of_charge:
       name: "BMS SOC (Заряд %)"
       id: bms_soc
