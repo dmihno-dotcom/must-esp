@@ -96,11 +96,11 @@ globals:
 
 text_sensor:
   - platform: template
-    name: "Источник заряда АКБ"
+    name: "Заряд АКБ от"
     id: charge_source_text
     web_server:
       sorting_group_id: grp_main
-      sorting_weight: 0
+      sorting_weight: 5
   - platform: template
     name: "Статус автоматики SUB"
     id: sub_status_text
@@ -549,8 +549,18 @@ interval:
             return;
           }
 
-          float pv = id(must_pv_power).state; float bp = id(bms_power).has_state() ? id(bms_power).state : 0.0; if (bp > 20.0) { if (pv > bp + 50.0) id(charge_source_text).publish_state("От солнца"); else if (pv > 50.0) id(charge_source_text).publish_state("Солнце + сеть"); else id(charge_source_text).publish_state("От сети"); } else if (bp < -20.0) { id(charge_source_text).publish_state("Разряд на дом"); } else { id(charge_source_text).publish_state("Буфер (100%)"); }
+          float pv = id(must_pv_power).state;
           float load = id(must_load_power).state;
+          float bp = id(bms_power).has_state() ? id(bms_power).state : 0.0;
+          if (bp > 20.0) {
+            if (pv > bp + 50.0) id(charge_source_text).publish_state("Солнца");
+            else if (pv > 50.0) id(charge_source_text).publish_state("Солнца + сети");
+            else id(charge_source_text).publish_state("Сети");
+          } else if (bp < -20.0) {
+            id(charge_source_text).publish_state("Разряд на дом");
+          } else {
+            id(charge_source_text).publish_state("Буфер (100%)");
+          }
           float v = (id(bms_v).has_state() && id(bms_v).state > 15.0) ? id(bms_v).state : id(must_bat_v).state;
           float soc = (id(bms_soc).has_state() && id(bms_soc).state > 1.0) ? id(bms_soc).state : 100.0;
           auto mode_idx = id(must_work_mode).active_index();
