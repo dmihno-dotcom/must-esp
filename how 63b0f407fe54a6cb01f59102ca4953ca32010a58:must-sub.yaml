@@ -1,0 +1,80 @@
+[33mcommit a1587aa57730a61e5b4c8469071e2c5b6202d54f[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m, [m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m)[m
+Author: dmihno-dotcom <dmihno@gmail.com>
+Date:   Sat Dec 19 21:17:50 2026 +0000
+
+    protect-sliders-box
+
+[1mdiff --git a/must-sub.yaml b/must-sub.yaml[m
+[1mindex 442270e..9e7986f 100644[m
+[1m--- a/must-sub.yaml[m
+[1m+++ b/must-sub.yaml[m
+[36m@@ -474,6 +474,7 @@[m [mnumber:[m
+     min_value: 25.0[m
+     max_value: 28.6[m
+     step: 0.1[m
+[32m+[m[32m    mode: box[m
+     initial_value: 28.4[m
+     web_server:[m
+       sorting_group_id: grp_thresholds[m
+[36m@@ -488,6 +489,7 @@[m [mnumber:[m
+     min_value: 24.0[m
+     max_value: 28.4[m
+     step: 0.1[m
+[32m+[m[32m    mode: box[m
+     initial_value: 28.0[m
+     web_server:[m
+       sorting_group_id: grp_thresholds[m
+[36m@@ -502,6 +504,7 @@[m [mnumber:[m
+     min_value: 50[m
+     max_value: 100[m
+     step: 1[m
+[32m+[m[32m    mode: box[m
+     initial_value: 96[m
+     web_server:[m
+       sorting_group_id: grp_thresholds[m
+[36m@@ -516,6 +519,7 @@[m [mnumber:[m
+     min_value: 40[m
+     max_value: 99[m
+     step: 1[m
+[32m+[m[32m    mode: box[m
+     initial_value: 93[m
+     web_server:[m
+       sorting_group_id: grp_thresholds[m
+[36m@@ -530,6 +534,7 @@[m [mnumber:[m
+     min_value: 50[m
+     max_value: 1000[m
+     step: 50[m
+[32m+[m[32m    mode: box[m
+     initial_value: 300[m
+     web_server:[m
+       sorting_group_id: grp_thresholds[m
+
+[33mcommit 399bd79ce616a7d25d9e333da2acd32dd2143b36[m
+Author: dmihno-dotcom <dmihno@gmail.com>
+Date:   Sat Dec 19 20:07:09 2026 +0000
+
+    add-charge-source-v4
+
+[1mdiff --git a/must-sub.yaml b/must-sub.yaml[m
+[1mindex cab10a9..442270e 100644[m
+[1m--- a/must-sub.yaml[m
+[1m+++ b/must-sub.yaml[m
+[36m@@ -550,17 +550,7 @@[m [minterval:[m
+           }[m
+ [m
+           float pv = id(must_pv_power).state;[m
+[31m-          float load = id(must_load_power).state;[m
+[31m-          float bp = id(bms_power).has_state() ? id(bms_power).state : 0.0;[m
+[31m-          if (bp > 20.0) {[m
+[31m-            if (pv > bp + 50.0) id(charge_source_text).publish_state("Солнца");[m
+[31m-            else if (pv > 50.0) id(charge_source_text).publish_state("Солнца + сети");[m
+[31m-            else id(charge_source_text).publish_state("Сети");[m
+[31m-          } else if (bp < -20.0) {[m
+[31m-            id(charge_source_text).publish_state("Разряд на дом");[m
+[31m-          } else {[m
+[31m-            id(charge_source_text).publish_state("Буфер (100%)");[m
+[31m-          }[m
+[32m+[m[32m          float load = id(must_load_power).state; float bp = id(bms_power).has_state() ? id(bms_power).state : 0.0; if (bp > 20.0) { if (pv > bp + 50.0) id(charge_source_text).publish_state("Солнца"); else if (pv > 50.0) id(charge_source_text).publish_state("Солнца + сети"); else id(charge_source_text).publish_state("Сети"); } else if (bp < -20.0) { id(charge_source_text).publish_state("Разряд на дом"); } else { id(charge_source_text).publish_state("Буфер (100%)"); }[m
+           float v = (id(bms_v).has_state() && id(bms_v).state > 15.0) ? id(bms_v).state : id(must_bat_v).state;[m
+           float soc = (id(bms_soc).has_state() && id(bms_soc).state > 1.0) ? id(bms_soc).state : 100.0;[m
+           auto mode_idx = id(must_work_mode).active_index();[m

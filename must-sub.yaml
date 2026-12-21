@@ -1,6 +1,22 @@
 esphome:
   name: must-pv18-sub
   friendly_name: Must PV18 SUB
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          // При старте синхронизируем поля интерфейса с сохранёнными защищёнными значениями
+          id(cfg_v_sol_on).publish_state(id(safe_v_sol_on));
+          id(cfg_v_uti_off).publish_state(id(safe_v_uti_off));
+          id(cfg_soc_sol_on).publish_state(id(safe_soc_sol_on));
+          id(cfg_soc_uti_off).publish_state(id(safe_soc_uti_off));
+          id(cfg_pv_margin).publish_state(id(safe_pv_margin));
+
+          id(cfg_total_charge_a).publish_state(id(safe_total_charge_a));
+          id(cfg_ac_charge_a).publish_state(id(safe_ac_charge_a));
+          id(cfg_pv_charge_a).publish_state(id(safe_pv_charge_a));
+
+          id(grid_status_text).publish_state("Проверка сети...");
 
 esp32:
   board: esp32dev
@@ -8,8 +24,8 @@ esp32:
     type: arduino
 
 wifi:
-  ssid: "HOME_WIFI_PLACEHOLDER"
-  password: "HOME_WIFI_PASSWORD"
+  ssid: "Keenetic-7950"
+  password: "SjyKSmYF"
   ap:
     ssid: "Must-PV18-Fallback"
     password: "password123"
@@ -93,20 +109,71 @@ globals:
     type: int
     restore_value: no
     initial_value: '0'
+  # Запоминаем последние отправленные в инвертор токи (защита EEPROM инвертора от лишней записи)
+  - id: last_sent_ac_a
+    type: float
+    restore_value: no
+    initial_value: '-1.0'
+  - id: last_sent_total_a
+    type: float
+    restore_value: no
+    initial_value: '-1.0'
+  # Сохранённые во flash пороги SUB (защита от случайных касаний)
+  - id: safe_v_sol_on
+    type: float
+    restore_value: yes
+    initial_value: '28.4'
+  - id: safe_v_uti_off
+    type: float
+    restore_value: yes
+    initial_value: '28.0'
+  - id: safe_soc_sol_on
+    type: float
+    restore_value: yes
+    initial_value: '96.0'
+  - id: safe_soc_uti_off
+    type: float
+    restore_value: yes
+    initial_value: '93.0'
+  - id: safe_pv_margin
+    type: float
+    restore_value: yes
+    initial_value: '300.0'
+  # Сохранённые во flash токи зарядки (защита от случайных касаний)
+  - id: safe_total_charge_a
+    type: float
+    restore_value: yes
+    initial_value: '60.0'
+  - id: safe_ac_charge_a
+    type: float
+    restore_value: yes
+    initial_value: '45.0'
+  - id: safe_pv_charge_a
+    type: float
+    restore_value: yes
+    initial_value: '60.0'
 
 text_sensor:
   - platform: template
-    name: "Заряд АКБ от"
-    id: charge_source_text
+    name: "Городская сеть"
+    id: grid_status_text
     web_server:
       sorting_group_id: grp_main
-      sorting_weight: 5
+      sorting_weight: 0
+
   - platform: template
     name: "Статус автоматики SUB"
     id: sub_status_text
     web_server:
       sorting_group_id: grp_main
-      sorting_weight: 0
+      sorting_weight: 1
+
+  - platform: template
+    name: "Заряд АКБ от"
+    id: charge_source_text
+    web_server:
+      sorting_group_id: grp_main
+      sorting_weight: 6
 
   - platform: jk_bms_ble
     jk_bms_ble_id: bms0
@@ -124,7 +191,53 @@ switch:
     restore_mode: RESTORE_DEFAULT_ON
     web_server:
       sorting_group_id: grp_main
-      sorting_weight: 1
+      sorting_weight: 2
+
+  # Предохранитель №1: защита порогов в 3-м блоке
+  - platform: template
+    name: "Разблокировать пороги SUB"
+    id: unlock_thresholds
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: |-
+          // При разблокировке подтягиваем актуальные сохранённые значения
+          id(cfg_v_sol_on).publish_state(id(safe_v_sol_on));
+          id(cfg_v_uti_off).publish_state(id(safe_v_uti_off));
+          id(cfg_soc_sol_on).publish_state(id(safe_soc_sol_on));
+          id(cfg_soc_uti_off).publish_state(id(safe_soc_uti_off));
+          id(cfg_pv_margin).publish_state(id(safe_pv_margin));
+    on_turn_off:
+      - lambda: |-
+          // При закрытии замка возвращаем отображение к сохранённым значениям
+          id(cfg_v_sol_on).publish_state(id(safe_v_sol_on));
+          id(cfg_v_uti_off).publish_state(id(safe_v_uti_off));
+          id(cfg_soc_sol_on).publish_state(id(safe_soc_sol_on));
+          id(cfg_soc_uti_off).publish_state(id(safe_soc_uti_off));
+          id(cfg_pv_margin).publish_state(id(safe_pv_margin));
+    web_server:
+      sorting_group_id: grp_thresholds
+      sorting_weight: 0
+
+  # Предохранитель №2: защита токов зарядки в 5-м блоке
+  - platform: template
+    name: "Разблокировать токи заряда"
+    id: unlock_currents
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: |-
+          id(cfg_total_charge_a).publish_state(id(safe_total_charge_a));
+          id(cfg_ac_charge_a).publish_state(id(safe_ac_charge_a));
+          id(cfg_pv_charge_a).publish_state(id(safe_pv_charge_a));
+    on_turn_off:
+      - lambda: |-
+          id(cfg_total_charge_a).publish_state(id(safe_total_charge_a));
+          id(cfg_ac_charge_a).publish_state(id(safe_ac_charge_a));
+          id(cfg_pv_charge_a).publish_state(id(safe_pv_charge_a));
+    web_server:
+      sorting_group_id: grp_inverter
+      sorting_weight: 20
 
   - platform: jk_bms_ble
     jk_bms_ble_id: bms0
@@ -144,20 +257,17 @@ button:
     name: "Пресет: Блэкаут"
     web_server:
       sorting_group_id: grp_main
-      sorting_weight: 3
+      sorting_weight: 4
     on_press:
-      - number.set:
-          id: cfg_v_sol_on
-          value: 28.4
-      - number.set:
-          id: cfg_v_uti_off
-          value: 28.0
-      - number.set:
-          id: cfg_soc_sol_on
-          value: 96
-      - number.set:
-          id: cfg_soc_uti_off
-          value: 93
+      - lambda: |-
+          id(safe_v_sol_on) = 28.4;
+          id(safe_v_uti_off) = 28.0;
+          id(safe_soc_sol_on) = 96.0;
+          id(safe_soc_uti_off) = 93.0;
+          id(cfg_v_sol_on).publish_state(28.4);
+          id(cfg_v_uti_off).publish_state(28.0);
+          id(cfg_soc_sol_on).publish_state(96.0);
+          id(cfg_soc_uti_off).publish_state(93.0);
       - select.set:
           id: must_charger_mode
           option: "SNU"
@@ -166,20 +276,17 @@ button:
     name: "Пресет: Солнце"
     web_server:
       sorting_group_id: grp_main
-      sorting_weight: 4
+      sorting_weight: 5
     on_press:
-      - number.set:
-          id: cfg_v_sol_on
-          value: 27.6
-      - number.set:
-          id: cfg_v_uti_off
-          value: 26.8
-      - number.set:
-          id: cfg_soc_sol_on
-          value: 85
-      - number.set:
-          id: cfg_soc_uti_off
-          value: 75
+      - lambda: |-
+          id(safe_v_sol_on) = 27.6;
+          id(safe_v_uti_off) = 26.8;
+          id(safe_soc_sol_on) = 85.0;
+          id(safe_soc_uti_off) = 75.0;
+          id(cfg_v_sol_on).publish_state(27.6);
+          id(cfg_v_uti_off).publish_state(26.8);
+          id(cfg_soc_sol_on).publish_state(85.0);
+          id(cfg_soc_uti_off).publish_state(75.0);
       - select.set:
           id: must_charger_mode
           option: "OSO"
@@ -380,6 +487,15 @@ sensor:
     value_type: U_WORD
     filters:
       - multiply: 0.1
+    on_value:
+      - lambda: |-
+          char buf[48];
+          if (x > 150.0) {
+            snprintf(buf, sizeof(buf), "Есть (%.1f В)", x);
+          } else {
+            snprintf(buf, sizeof(buf), "Отключена (%.1f В)", x);
+          }
+          id(grid_status_text).publish_state(buf);
     web_server:
       sorting_group_id: grp_inverter
       sorting_weight: 10
@@ -433,7 +549,7 @@ select:
       "SOL": 4
     web_server:
       sorting_group_id: grp_main
-      sorting_weight: 2
+      sorting_weight: 3
 
   - platform: modbus_controller
     modbus_controller_id: must_inverter
@@ -447,35 +563,110 @@ select:
       "OSO": 3
     web_server:
       sorting_group_id: grp_inverter
-      sorting_weight: 20
+      sorting_weight: 19
 
 number:
+  # Реальные Modbus-регистры инвертора (скрыты из веба, обновляются только при реальном изменении)
   - platform: modbus_controller
     modbus_controller_id: must_inverter
-    name: "Ток от сети (А)"
-    id: must_ac_charge_a
+    id: must_max_charge_a_hw
+    internal: true
+    address: 20127
+    multiply: 10
+    value_type: U_WORD
+    min_value: 2
+    max_value: 100
+    step: 1
+
+  - platform: modbus_controller
+    modbus_controller_id: must_inverter
+    id: must_ac_charge_a_hw
+    internal: true
     address: 20125
     multiply: 10
     value_type: U_WORD
-    unit_of_measurement: "A"
     min_value: 2
     max_value: 60
     step: 1
+
+  # --- 3 раздельных регулятора токов зарядки в 5-м блоке (защищены предохранителем №2, без рекурсии) ---
+  - platform: template
+    name: "Общий ток заряда (А)"
+    id: cfg_total_charge_a
+    optimistic: true
+    restore_value: false
+    unit_of_measurement: "A"
+    min_value: 10
+    max_value: 100
+    step: 5
+    mode: box
+    initial_value: 60
+    on_value:
+      - lambda: |-
+          if (id(unlock_currents).state) {
+            id(safe_total_charge_a) = x;
+          }
     web_server:
       sorting_group_id: grp_inverter
       sorting_weight: 21
 
   - platform: template
+    name: "Ток от сети (А)"
+    id: cfg_ac_charge_a
+    optimistic: true
+    restore_value: false
+    unit_of_measurement: "A"
+    min_value: 2
+    max_value: 60
+    step: 1
+    mode: box
+    initial_value: 45
+    on_value:
+      - lambda: |-
+          if (id(unlock_currents).state) {
+            id(safe_ac_charge_a) = x;
+          }
+    web_server:
+      sorting_group_id: grp_inverter
+      sorting_weight: 22
+
+  - platform: template
+    name: "Ток от солнца (А)"
+    id: cfg_pv_charge_a
+    optimistic: true
+    restore_value: false
+    unit_of_measurement: "A"
+    min_value: 5
+    max_value: 100
+    step: 5
+    mode: box
+    initial_value: 60
+    on_value:
+      - lambda: |-
+          if (id(unlock_currents).state) {
+            id(safe_pv_charge_a) = x;
+          }
+    web_server:
+      sorting_group_id: grp_inverter
+      sorting_weight: 23
+
+  # --- Пороги SUB в 3-м блоке (защищены предохранителем №1, без рекурсии) ---
+  - platform: template
     name: "Порог: Включить SOL (В)"
     id: cfg_v_sol_on
     optimistic: true
-    restore_value: true
+    restore_value: false
     unit_of_measurement: "V"
     min_value: 25.0
     max_value: 28.6
     step: 0.1
     mode: box
     initial_value: 28.4
+    on_value:
+      - lambda: |-
+          if (id(unlock_thresholds).state) {
+            id(safe_v_sol_on) = x;
+          }
     web_server:
       sorting_group_id: grp_thresholds
       sorting_weight: 1
@@ -484,13 +675,18 @@ number:
     name: "Порог: Вернуть UTI (В)"
     id: cfg_v_uti_off
     optimistic: true
-    restore_value: true
+    restore_value: false
     unit_of_measurement: "V"
     min_value: 24.0
     max_value: 28.4
     step: 0.1
     mode: box
     initial_value: 28.0
+    on_value:
+      - lambda: |-
+          if (id(unlock_thresholds).state) {
+            id(safe_v_uti_off) = x;
+          }
     web_server:
       sorting_group_id: grp_thresholds
       sorting_weight: 2
@@ -499,13 +695,18 @@ number:
     name: "Порог: Включить SOL (%)"
     id: cfg_soc_sol_on
     optimistic: true
-    restore_value: true
+    restore_value: false
     unit_of_measurement: "%"
     min_value: 50
     max_value: 100
     step: 1
     mode: box
     initial_value: 96
+    on_value:
+      - lambda: |-
+          if (id(unlock_thresholds).state) {
+            id(safe_soc_sol_on) = x;
+          }
     web_server:
       sorting_group_id: grp_thresholds
       sorting_weight: 3
@@ -514,13 +715,18 @@ number:
     name: "Порог: Вернуть UTI (%)"
     id: cfg_soc_uti_off
     optimistic: true
-    restore_value: true
+    restore_value: false
     unit_of_measurement: "%"
     min_value: 40
     max_value: 99
     step: 1
     mode: box
     initial_value: 93
+    on_value:
+      - lambda: |-
+          if (id(unlock_thresholds).state) {
+            id(safe_soc_uti_off) = x;
+          }
     web_server:
       sorting_group_id: grp_thresholds
       sorting_weight: 4
@@ -529,22 +735,84 @@ number:
     name: "Запас солнца над нагрузкой (Вт)"
     id: cfg_pv_margin
     optimistic: true
-    restore_value: true
+    restore_value: false
     unit_of_measurement: "W"
     min_value: 50
     max_value: 1000
     step: 50
     mode: box
     initial_value: 300
+    on_value:
+      - lambda: |-
+          if (id(unlock_thresholds).state) {
+            id(safe_pv_margin) = x;
+          }
     web_server:
       sorting_group_id: grp_thresholds
       sorting_weight: 5
 
-# Защищённая логика SOL <-> UTI с текстовым статусом и температурной защитой АКБ
+# Защищённая логика SOL <-> UTI, управление раздельными токами и температурная защита АКБ
 interval:
   - interval: 20s
     then:
       - lambda: |-
+          // 1. Управление токами зарядки (читаем ТОЛЬКО из защищённых переменных safe_*)
+          float target_total = id(safe_total_charge_a);
+          float target_ac = id(safe_ac_charge_a);
+          float target_pv = id(safe_pv_charge_a);
+
+          bool temp_protect = false;
+          if (id(bms_temp_1).has_state()) {
+            float t1 = id(bms_temp_1).state;
+            if (t1 > 0.5 && (t1 < 5.0 || t1 > 38.0)) {
+              temp_protect = true;
+            }
+          }
+
+          float hw_ac_goal = target_ac;
+          float hw_total_goal = target_total;
+
+          if (temp_protect) {
+            // Защита LG Chem E63 при <5°C или >38°C: жёстко режем и сеть, и солнце до 10 А
+            hw_ac_goal = 10.0;
+            hw_total_goal = 10.0;
+          } else {
+            if (hw_ac_goal > target_total) {
+              hw_ac_goal = target_total;
+            }
+
+            float pv_now = id(must_pv_power).has_state() ? id(must_pv_power).state : 0.0;
+            auto chg_idx = id(must_charger_mode).active_index(); // 0=CSO, 1=SNU, 2=OSO
+
+            if (chg_idx.has_value() && chg_idx.value() == 2) {
+              // Режим OSO (зарядка только от солнца)
+              hw_total_goal = (target_pv < target_total) ? target_pv : target_total;
+            } else if (pv_now > 100.0) {
+              // Режим SNU или CSO при наличии солнца
+              float sum_goal = hw_ac_goal + target_pv;
+              hw_total_goal = (sum_goal < target_total) ? sum_goal : target_total;
+            } else {
+              // Ночь / нет солнца
+              hw_total_goal = target_total;
+            }
+          }
+
+          // Отправляем в инвертор ТОЛЬКО если целевой ток изменился (бережем EEPROM инвертора)
+          if (fabs(id(last_sent_ac_a) - hw_ac_goal) > 0.5) {
+            id(last_sent_ac_a) = hw_ac_goal;
+            auto call_ac = id(must_ac_charge_a_hw).make_call();
+            call_ac.set_value(hw_ac_goal);
+            call_ac.perform();
+          }
+
+          if (fabs(id(last_sent_total_a) - hw_total_goal) > 0.5) {
+            id(last_sent_total_a) = hw_total_goal;
+            auto call_tot = id(must_max_charge_a_hw).make_call();
+            call_tot.set_value(hw_total_goal);
+            call_tot.perform();
+          }
+
+          // 2. Автоматика SOL <-> UTI (читаем ТОЛЬКО из защищённых переменных safe_*)
           if (!id(auto_sub_mode).state) {
             id(sub_status_text).publish_state("Ручной режим (автоматика выкл.)");
             return;
@@ -555,26 +823,27 @@ interval:
           }
 
           float pv = id(must_pv_power).state;
-          float load = id(must_load_power).state; float bp = id(bms_power).has_state() ? id(bms_power).state : 0.0; if (bp > 20.0) { if (pv > bp + 50.0) id(charge_source_text).publish_state("Солнца"); else if (pv > 50.0) id(charge_source_text).publish_state("Солнца + сети"); else id(charge_source_text).publish_state("Сети"); } else if (bp < -20.0) { id(charge_source_text).publish_state("Разряд на дом"); } else { id(charge_source_text).publish_state("Буфер (100%)"); }
+          float load = id(must_load_power).state;
+          float bp = id(bms_power).has_state() ? id(bms_power).state : 0.0;
+          if (bp > 20.0) {
+            if (pv > bp + 50.0) id(charge_source_text).publish_state("Солнца");
+            else if (pv > 50.0) id(charge_source_text).publish_state("Солнца + сети");
+            else id(charge_source_text).publish_state("Сети");
+          } else if (bp < -20.0) {
+            id(charge_source_text).publish_state("Разряд на дом");
+          } else {
+            id(charge_source_text).publish_state("Буфер (100%)");
+          }
+
           float v = (id(bms_v).has_state() && id(bms_v).state > 15.0) ? id(bms_v).state : id(must_bat_v).state;
           float soc = (id(bms_soc).has_state() && id(bms_soc).state > 1.0) ? id(bms_soc).state : 100.0;
           auto mode_idx = id(must_work_mode).active_index();
 
-          float v_on = id(cfg_v_sol_on).state;
-          float v_off = id(cfg_v_uti_off).state;
-          float soc_on = id(cfg_soc_sol_on).state;
-          float soc_off = id(cfg_soc_uti_off).state;
-          float pv_margin = id(cfg_pv_margin).state;
-
-          // Защита тока зарядки LG Chem E63 при холоде (<5°C) или перегреве (>38°C)
-          if (id(bms_temp_1).has_state() && id(must_ac_charge_a).has_state()) {
-            float t1 = id(bms_temp_1).state;
-            if ((t1 > 0.5 && (t1 < 5.0 || t1 > 38.0)) && id(must_ac_charge_a).state > 10.0) {
-              auto call_a = id(must_ac_charge_a).make_call();
-              call_a.set_value(10.0);
-              call_a.perform();
-            }
-          }
+          float v_on = id(safe_v_sol_on);
+          float v_off = id(safe_v_uti_off);
+          float soc_on = id(safe_soc_sol_on);
+          float soc_off = id(safe_soc_uti_off);
+          float pv_margin = id(safe_pv_margin);
 
           // Счётчик минимального удержания SOL (15 тиков = 5 минут защиты реле)
           if (mode_idx.has_value() && mode_idx.value() == 2) {
