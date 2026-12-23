@@ -21,7 +21,7 @@ esphome:
 esp32:
   board: esp32dev
   framework:
-    type: arduino
+    type: esp-idf
 
 wifi:
   ssid: "Keenetic-7950"
@@ -44,6 +44,7 @@ time:
 web_server:
   port: 80
   version: 3
+  local: true
   sorting_groups:
     - id: grp_main
       name: "1. Главное и пресеты"
