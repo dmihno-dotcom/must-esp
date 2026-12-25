@@ -144,23 +144,23 @@ globals:
   - id: safe_v_sol_on
     type: float
     restore_value: yes
-    initial_value: '28.4'
+    initial_value: '28.1'
   - id: safe_v_uti_off
     type: float
     restore_value: yes
-    initial_value: '28.0'
+    initial_value: '27.7'
   - id: safe_soc_sol_on
     type: float
     restore_value: yes
-    initial_value: '96.0'
+    initial_value: '90.0'
   - id: safe_soc_uti_off
     type: float
     restore_value: yes
-    initial_value: '93.0'
+    initial_value: '87.0'
   - id: safe_pv_margin
     type: float
     restore_value: yes
-    initial_value: '300.0'
+    initial_value: '200.0'
   - id: safe_total_charge_a
     type: float
     restore_value: yes
@@ -277,14 +277,14 @@ button:
       sorting_weight: 5
     on_press:
       - lambda: |-
-          id(safe_v_sol_on) = 28.4;
-          id(safe_v_uti_off) = 28.0;
-          id(safe_soc_sol_on) = 96.0;
-          id(safe_soc_uti_off) = 93.0;
-          id(cfg_v_sol_on).publish_state(28.4);
-          id(cfg_v_uti_off).publish_state(28.0);
-          id(cfg_soc_sol_on).publish_state(96.0);
-          id(cfg_soc_uti_off).publish_state(93.0);
+          id(safe_v_sol_on) = 28.1;
+          id(safe_v_uti_off) = 27.7;
+          id(safe_soc_sol_on) = 90.0;
+          id(safe_soc_uti_off) = 87.0;
+          id(cfg_v_sol_on).publish_state(28.1);
+          id(cfg_v_uti_off).publish_state(27.7);
+          id(cfg_soc_sol_on).publish_state(90.0);
+          id(cfg_soc_uti_off).publish_state(87.0);
       - select.set:
           id: must_charger_mode
           option: "SNU"
@@ -691,7 +691,7 @@ number:
     max_value: 28.6
     step: 0.1
     mode: box
-    initial_value: 28.4
+    initial_value: 28.1
     on_value:
       - lambda: |-
           if (id(unlock_thresholds).state) {
@@ -707,10 +707,10 @@ number:
     restore_value: false
     unit_of_measurement: "V"
     min_value: 24.0
-    max_value: 28.4
+    max_value: 28.1
     step: 0.1
     mode: box
-    initial_value: 28.0
+    initial_value: 27.7
     on_value:
       - lambda: |-
           if (id(unlock_thresholds).state) {
