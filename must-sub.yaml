@@ -35,6 +35,7 @@ api:
   reboot_timeout: 0s
 ota:
   - platform: esphome
+  - platform: web_server
 
 http_request:
   useragent: esphome/must-master
@@ -955,3 +956,4 @@ interval:
               id(sub_status_text).publish_state("Сеть (UTI): мало солнца для нагрузки");
             }
           }
+
