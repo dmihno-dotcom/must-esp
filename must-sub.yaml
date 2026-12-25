@@ -36,6 +36,10 @@ api:
 ota:
   - platform: esphome
 
+http_request:
+  useragent: esphome/must-master
+  timeout: 500ms
+
 time:
   - platform: sntp
     id: sntp_time
@@ -45,6 +49,7 @@ web_server:
   port: 80
   version: 3
   local: true
+  log: false
   auth:
     username: admin
     password: "12345678"
@@ -66,7 +71,7 @@ web_server:
       sorting_weight: 40
 
 logger:
-  level: INFO
+  level: WARN
   baud_rate: 0
 
 external_components:
@@ -337,6 +342,43 @@ sensor:
     web_server:
       sorting_group_id: grp_main
       sorting_weight: 11
+  - platform: modbus_controller
+    modbus_controller_id: must_inverter
+    name: "Напряжение PV (В)"
+    id: must_pv_v
+    register_type: holding
+    address: 15205
+    unit_of_measurement: "V"
+    value_type: U_WORD
+    filters:
+      - multiply: 0.1
+    web_server:
+      sorting_group_id: grp_main
+      sorting_weight: 15
+  - platform: modbus_controller
+    modbus_controller_id: must_inverter
+    name: "Ток PV (А)"
+    id: must_pv_a
+    register_type: holding
+    address: 15207
+    unit_of_measurement: "A"
+    value_type: U_WORD
+    filters:
+      - multiply: 0.1
+    web_server:
+      sorting_group_id: grp_main
+      sorting_weight: 16
+  - platform: modbus_controller
+    modbus_controller_id: must_inverter
+    name: "Темп. MPPT (°C)"
+    id: must_mppt_temp
+    register_type: holding
+    address: 15209
+    unit_of_measurement: "°C"
+    value_type: S_WORD
+    web_server:
+      sorting_group_id: grp_main
+      sorting_weight: 17
   - platform: total_daily_energy
     name: "Солнце за сегодня"
     power_id: must_pv_power
@@ -521,6 +563,16 @@ sensor:
     web_server:
       sorting_group_id: grp_inverter
       sorting_weight: 13
+  - platform: template
+    name: "Свободная RAM (КБ)"
+    unit_of_measurement: "KB"
+    accuracy_decimals: 1
+    update_interval: 30s
+    lambda: |-
+      return esp_get_free_heap_size() / 1024.0;
+    web_server:
+      sorting_group_id: grp_inverter
+      sorting_weight: 90
 
 select:
   - platform: modbus_controller
