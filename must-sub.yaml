@@ -956,4 +956,3 @@ interval:
               id(sub_status_text).publish_state("Сеть (UTI): мало солнца для нагрузки");
             }
           }
-
