@@ -15,6 +15,7 @@ esphome:
           id(cfg_pv_charge_a).publish_state(id(safe_pv_charge_a));
           id(grid_status_text).publish_state("Проверка сети...");
           id(home_power_source_text).publish_state("Определение...");
+          id(energy_period_text).publish_state("Синхронизация времени...");
 
 esp32:
   board: esp32dev
