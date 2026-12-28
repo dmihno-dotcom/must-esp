@@ -15,7 +15,6 @@ esphome:
           id(cfg_pv_charge_a).publish_state(id(safe_pv_charge_a));
           id(grid_status_text).publish_state("Проверка сети...");
           id(home_power_source_text).publish_state("Определение...");
-          id(energy_period_text).publish_state("Синхронизация времени...");
 
 esp32:
   board: esp32dev
@@ -204,12 +203,6 @@ text_sensor:
     web_server:
       sorting_group_id: grp_main
       sorting_weight: 7
-  - platform: template
-    name: "Период учёта"
-    id: energy_period_text
-    web_server:
-      sorting_group_id: grp_energy
-      sorting_weight: 1
   - platform: jk_bms_ble
     jk_bms_ble_id: bms0
     errors:
@@ -329,11 +322,10 @@ button:
           auto now = id(sntp_time).now();
           if (now.is_valid()) {
             id(energy_period_start) = now.timestamp;
-            id(energy_period_text).publish_state("0 дн. 00 ч. 00 мин.");
           } else {
             id(energy_period_start) = 0;
-            id(energy_period_text).publish_state("Синхронизация времени...");
           }
+          id(energy_period_hours).publish_state(0.0);
   - platform: restart
     name: "Перезагрузить плату"
     web_server:
@@ -341,6 +333,23 @@ button:
       sorting_weight: 99
 
 sensor:
+  - platform: template
+    name: "Период учёта (ч)"
+    id: energy_period_hours
+    unit_of_measurement: "h"
+    accuracy_decimals: 1
+    update_interval: 60s
+    lambda: |-
+      auto now = id(sntp_time).now();
+      if (!now.is_valid()) return 0.0;
+      if (id(energy_period_start) == 0) {
+        id(energy_period_start) = now.timestamp;
+      }
+      if (now.timestamp < id(energy_period_start)) return 0.0;
+      return (now.timestamp - id(energy_period_start)) / 3600.0;
+    web_server:
+      sorting_group_id: grp_energy
+      sorting_weight: 1
   - platform: modbus_controller
     modbus_controller_id: must_inverter
     name: "Солнце (Вт)"
@@ -855,22 +864,6 @@ interval:
             auto call_tot = id(must_max_charge_a_hw).make_call();
             call_tot.set_value(hw_total_goal);
             call_tot.perform();
-          }
-
-          auto now_ep = id(sntp_time).now();
-          if (!now_ep.is_valid()) {
-            id(energy_period_text).publish_state("Синхронизация времени...");
-          } else {
-            if (id(energy_period_start) == 0) {
-              id(energy_period_start) = now_ep.timestamp;
-            }
-            uint32_t diff = (now_ep.timestamp >= id(energy_period_start)) ? (now_ep.timestamp - id(energy_period_start)) : 0;
-            uint32_t days = diff / 86400;
-            uint32_t hours = (diff % 86400) / 3600;
-            uint32_t mins = (diff % 3600) / 60;
-            char ep_buf[48];
-            snprintf(ep_buf, sizeof(ep_buf), "%u дн. %02u ч. %02u мин.", days, hours, mins);
-            id(energy_period_text).publish_state(ep_buf);
           }
 
           if (!id(must_pv_power).has_state() || !id(must_load_power).has_state() || !id(must_bat_v).has_state()) {
