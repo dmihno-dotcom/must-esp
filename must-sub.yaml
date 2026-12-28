@@ -225,7 +225,7 @@ text_sensor:
       return std::string(buf);
     web_server:
       sorting_group_id: grp_energy
-      sorting_weight: 0
+      sorting_weight: 1
   - platform: jk_bms_ble
     jk_bms_ble_id: bms0
     errors:
@@ -345,10 +345,11 @@ button:
           auto now = id(sntp_time).now();
           if (now.is_valid()) {
             id(energy_period_start) = now.timestamp;
+            id(energy_period_text).publish_state("0 дн. 00 ч. 00 мин.");
           } else {
             id(energy_period_start) = 0;
+            id(energy_period_text).publish_state("Синхронизация времени...");
           }
-          id(energy_period_text).publish_state("0 дн. 00 ч. 00 мин.");
   - platform: restart
     name: "Перезагрузить плату"
     web_server:
@@ -424,7 +425,7 @@ sensor:
       - multiply: 0.001
     web_server:
       sorting_group_id: grp_energy
-      sorting_weight: 1
+      sorting_weight: 2
   - platform: integration
     name: "Солнце всего"
     id: pv_energy_total
@@ -437,7 +438,7 @@ sensor:
       - multiply: 0.001
     web_server:
       sorting_group_id: grp_energy
-      sorting_weight: 2
+      sorting_weight: 3
   - platform: total_daily_energy
     name: "Дом за сегодня"
     power_id: must_load_power
@@ -447,7 +448,7 @@ sensor:
       - multiply: 0.001
     web_server:
       sorting_group_id: grp_energy
-      sorting_weight: 3
+      sorting_weight: 4
   - platform: integration
     name: "Дом всего"
     id: load_energy_total
@@ -460,7 +461,7 @@ sensor:
       - multiply: 0.001
     web_server:
       sorting_group_id: grp_energy
-      sorting_weight: 4
+      sorting_weight: 5
   - platform: jk_bms_ble
     jk_bms_ble_id: bms0
     state_of_charge:
