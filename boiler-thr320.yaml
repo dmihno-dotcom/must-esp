@@ -1,0 +1,756 @@
+esphome:
+  name: boiler-thr320
+  friendly_name: "Бойлер Comfee CLD80"
+  on_boot:
+    priority: 800
+    then:
+      - switch.turn_off: boiler_relay
+      - switch.turn_off: lock_surplus
+      - switch.turn_off: lock_soc_sun
+      - switch.turn_off: lock_soc_grid
+      - switch.turn_off: lock_hold_min
+      - switch.turn_off: lock_grid_min
+      - switch.turn_off: lock_crit_soc
+      - select.set:
+          id: work_mode
+          option: "Выключено"
+      - delay: 500ms
+      - lambda: |-
+          id(safe_min_surplus) = id(min_pv_surplus).state;
+          id(safe_soc_sun) = id(min_soc_sun).state;
+          id(safe_soc_grid) = id(min_soc_grid).state;
+          id(safe_hold_min) = id(min_hold_minutes).state;
+          id(safe_grid_min_v) = id(min_grid_v).state;
+          id(safe_crit_soc) = id(crit_bat_soc).state;
+
+esp32:
+  board: esp32dev
+  framework:
+    type: arduino
+
+logger:
+  level: INFO
+
+api:
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: "Keenetic-7950"
+  password: "SjyKSmYF"
+  manual_ip:
+    static_ip: 192.168.1.90
+    gateway: 192.168.1.1
+    subnet: 255.255.255.0
+  ap:
+    ssid: "Boiler-THR320-Fallback"
+    password: "password123"
+
+captive_portal:
+
+web_server:
+  port: 80
+  version: 3
+  local: true
+  log: false
+  auth:
+    username: admin
+    password: "12345678"
+  sorting_groups:
+    - id: grp_control
+      name: "1. Управление бойлером"
+      sorting_weight: 10
+    - id: grp_telemetry
+      name: "2. Телеметрия СЭС и Стиралки"
+      sorting_weight: 20
+    - id: grp_thresholds
+      name: "3. Уставки нагрева (Солнце / Сеть)"
+      sorting_weight: 30
+    - id: grp_safety
+      name: "4. Защита АКБ, Сети и сервис"
+      sorting_weight: 40
+
+http_request:
+  useragent: esphome/boiler-thr320
+  timeout: 5s
+
+globals:
+  - id: heating_active
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: state_hold_sec
+    type: int
+    restore_value: no
+    initial_value: '600'
+  - id: heat_minutes_total
+    type: int
+    restore_value: yes
+    initial_value: '0'
+  - id: unlock_timeout_sec
+    type: int
+    restore_value: no
+    initial_value: '0'
+  # Телеметрия мастера (192.168.1.113)
+  - id: pv_power
+    type: float
+    initial_value: '0'
+  - id: load_power
+    type: float
+    initial_value: '0'
+  - id: bat_soc
+    type: float
+    initial_value: '0'
+  - id: bat_v
+    type: float
+    initial_value: '26.0'
+  - id: grid_v
+    type: float
+    initial_value: '0'
+  - id: master_online
+    type: bool
+    initial_value: 'false'
+  # Телеметрия стиралки (192.168.1.89)
+  - id: washer_busy
+    type: bool
+    initial_value: 'false'
+  - id: washer_online
+    type: bool
+    initial_value: 'false'
+  # Защищённые значения уставок (safe_*)
+  - id: safe_min_surplus
+    type: float
+    initial_value: '2000'
+  - id: safe_soc_sun
+    type: float
+    initial_value: '90'
+  - id: safe_soc_grid
+    type: float
+    initial_value: '85'
+  - id: safe_hold_min
+    type: float
+    initial_value: '10'
+  - id: safe_grid_min_v
+    type: float
+    initial_value: '180'
+  - id: safe_crit_soc
+    type: float
+    initial_value: '30'
+
+status_led:
+  pin:
+    number: GPIO15
+    inverted: true
+
+output:
+  - platform: gpio
+    pin: GPIO13
+    id: led_green
+  - platform: gpio
+    pin: GPIO16
+    id: led_red
+
+# ==============================================================================
+# БЛОК 1. УПРАВЛЕНИЕ БОЙЛЕРОМ
+# ==============================================================================
+select:
+  - platform: template
+    name: "Режим работы бойлера"
+    id: work_mode
+    web_server:
+      sorting_group_id: grp_control
+      sorting_weight: 10
+    options:
+      - "Выключено"
+      - "Ручной (Всегда ВКЛ)"
+      - "Авто: Только избыток солнца"
+      - "Авто: Солнце + Сеть"
+    initial_option: "Выключено"
+    optimistic: true
+    on_value:
+      then:
+        - if:
+            condition:
+              lambda: 'return x == "Выключено";'
+            then:
+              - script.execute: stop_boiler
+        - if:
+            condition:
+              lambda: 'return x == "Ручной (Всегда ВКЛ)";'
+            then:
+              - lambda: |-
+                  id(heating_active) = true;
+                  id(state_hold_sec) = 0;
+              - switch.turn_on: boiler_relay
+        - if:
+            condition:
+              lambda: 'return x == "Авто: Только избыток солнца" || x == "Авто: Солнце + Сеть";'
+            then:
+              - lambda: |-
+                  id(heating_active) = false;
+                  id(state_hold_sec) = (int)(id(safe_hold_min) * 60);
+              - switch.turn_off: boiler_relay
+
+text_sensor:
+  - platform: template
+    name: "Статус автоматики бойлера"
+    id: boiler_status
+    web_server:
+      sorting_group_id: grp_control
+      sorting_weight: 20
+    lambda: |-
+      if (!id(master_online)) return {"Нет связи с СЭС (192.168.1.113)"};
+      if (id(work_mode).current_option() == "Выключено") return {"Выключено (Розетка обесточена)"};
+      if (id(grid_v) <= id(safe_grid_min_v)) return {"Блокировка: Нет городской сети (АКБ защищена)"};
+      if (id(washer_busy)) return {"Пауза: Работает стиральная машина"};
+      if (id(work_mode).current_option() == "Ручной (Всегда ВКЛ)") return {"Ручной нагрев ВКЛ (Сеть есть)"};
+      float base_load = id(heating_active) ? (id(load_power) - 2000.0f) : id(load_power);
+      if (base_load < 0) base_load = 0;
+      float surplus = id(pv_power) - base_load;
+      if (id(heating_active)) {
+        char buf[80];
+        snprintf(buf, sizeof(buf), "Нагрев ВКЛ | Избыток: %.0f Вт | АКБ: %.0f%%", surplus, id(bat_soc));
+        return {buf};
+      }
+      char wait_buf[96];
+      snprintf(wait_buf, sizeof(wait_buf), "Ожидание: Избыток %.0f/%.0f Вт | АКБ %.0f%%",
+               surplus, id(safe_min_surplus), id(bat_soc));
+      return {wait_buf};
+
+button:
+  - platform: template
+    name: "Отключить нагрев / Сбросить режим"
+    id: btn_stop_boiler
+    web_server:
+      sorting_group_id: grp_control
+      sorting_weight: 30
+    on_press:
+      - script.execute: stop_boiler
+
+  - platform: template
+    name: "Сбросить счётчик часов нагрева"
+    id: btn_reset_heat_counter
+    web_server:
+      sorting_group_id: grp_safety
+      sorting_weight: 70
+    on_press:
+      - lambda: 'id(heat_minutes_total) = 0;'
+
+switch:
+  - platform: gpio
+    pin: GPIO4
+    id: boiler_relay
+    name: "Реле контактора бойлера (Hager)"
+    web_server:
+      sorting_group_id: grp_control
+      sorting_weight: 40
+    restore_mode: ALWAYS_OFF
+    on_turn_on:
+      - output.turn_on: led_green
+    on_turn_off:
+      - output.turn_off: led_green
+
+  # --- Предохранители Блока 3 ---
+  - platform: template
+    name: "Предохранитель: Избыток солнца"
+    id: lock_surplus
+    web_server:
+      sorting_group_id: grp_thresholds
+      sorting_weight: 10
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: 'id(unlock_timeout_sec) = 180;'
+    on_turn_off:
+      - lambda: 'id(min_pv_surplus).publish_state(id(safe_min_surplus));'
+
+  - platform: template
+    name: "Предохранитель: SOC для солнца"
+    id: lock_soc_sun
+    web_server:
+      sorting_group_id: grp_thresholds
+      sorting_weight: 20
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: 'id(unlock_timeout_sec) = 180;'
+    on_turn_off:
+      - lambda: 'id(min_soc_sun).publish_state(id(safe_soc_sun));'
+
+  - platform: template
+    name: "Предохранитель: SOC для сети"
+    id: lock_soc_grid
+    web_server:
+      sorting_group_id: grp_thresholds
+      sorting_weight: 30
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: 'id(unlock_timeout_sec) = 180;'
+    on_turn_off:
+      - lambda: 'id(min_soc_grid).publish_state(id(safe_soc_grid));'
+
+  - platform: template
+    name: "Предохранитель: Анти-дребезг (мин)"
+    id: lock_hold_min
+    web_server:
+      sorting_group_id: grp_thresholds
+      sorting_weight: 40
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: 'id(unlock_timeout_sec) = 180;'
+    on_turn_off:
+      - lambda: 'id(min_hold_minutes).publish_state(id(safe_hold_min));'
+
+  # --- Предохранители Блока 4 ---
+  - platform: template
+    name: "Предохранитель: Мин. V сети"
+    id: lock_grid_min
+    web_server:
+      sorting_group_id: grp_safety
+      sorting_weight: 10
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: 'id(unlock_timeout_sec) = 180;'
+    on_turn_off:
+      - lambda: 'id(min_grid_v).publish_state(id(safe_grid_min_v));'
+
+  - platform: template
+    name: "Предохранитель: Аварийный SOC АКБ"
+    id: lock_crit_soc
+    web_server:
+      sorting_group_id: grp_safety
+      sorting_weight: 20
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: 'id(unlock_timeout_sec) = 180;'
+    on_turn_off:
+      - lambda: 'id(crit_bat_soc).publish_state(id(safe_crit_soc));'
+
+# ==============================================================================
+# БЛОК 2. ТЕЛЕМЕТРИЯ СЭС И СТИРАЛКИ
+# ==============================================================================
+sensor:
+  - platform: template
+    name: "СЭС: Мощность солнца"
+    id: disp_pv_power
+    web_server:
+      sorting_group_id: grp_telemetry
+      sorting_weight: 10
+    unit_of_measurement: "Вт"
+    accuracy_decimals: 0
+    lambda: 'return id(pv_power);'
+
+  - platform: template
+    name: "СЭС: Чистый избыток солнца"
+    id: disp_surplus_power
+    web_server:
+      sorting_group_id: grp_telemetry
+      sorting_weight: 15
+    unit_of_measurement: "Вт"
+    accuracy_decimals: 0
+    lambda: |-
+      float base_load = id(heating_active) ? (id(load_power) - 2000.0f) : id(load_power);
+      if (base_load < 0) base_load = 0;
+      return id(pv_power) - base_load;
+
+  - platform: template
+    name: "СЭС: Нагрузка дома"
+    id: disp_load_power
+    web_server:
+      sorting_group_id: grp_telemetry
+      sorting_weight: 20
+    unit_of_measurement: "Вт"
+    accuracy_decimals: 0
+    lambda: 'return id(load_power);'
+
+  - platform: template
+    name: "СЭС: Заряд АКБ"
+    id: disp_bat_soc
+    web_server:
+      sorting_group_id: grp_telemetry
+      sorting_weight: 30
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    lambda: 'return id(bat_soc);'
+
+  - platform: template
+    name: "СЭС: Напряжение сети"
+    id: disp_grid_v
+    web_server:
+      sorting_group_id: grp_telemetry
+      sorting_weight: 40
+    unit_of_measurement: "В"
+    accuracy_decimals: 0
+    lambda: 'return id(grid_v);'
+
+  - platform: template
+    name: "Всего часов нагрева бойлера"
+    id: disp_heat_hours
+    web_server:
+      sorting_group_id: grp_safety
+      sorting_weight: 60
+    unit_of_measurement: "ч"
+    accuracy_decimals: 1
+    lambda: 'return id(heat_minutes_total) / 60.0f;'
+
+binary_sensor:
+  - platform: template
+    name: "Приоритет: Стиралка активна (Блокировка)"
+    id: disp_washer_busy
+    web_server:
+      sorting_group_id: grp_telemetry
+      sorting_weight: 50
+    lambda: 'return id(washer_busy);'
+
+  - platform: gpio
+    pin:
+      number: GPIO0
+      mode:
+        input: true
+        pullup: true
+      inverted: true
+    name: "Кнопка на корпусе"
+    web_server:
+      sorting_group_id: grp_safety
+      sorting_weight: 80
+    on_press:
+      then:
+        - if:
+            condition:
+              lambda: 'return id(work_mode).current_option() == "Выключено";'
+            then:
+              - select.set:
+                  id: work_mode
+                  option: "Ручной (Всегда ВКЛ)"
+            else:
+              - script.execute: stop_boiler
+
+# ==============================================================================
+# БЛОКИ 3 И 4. РЕГУЛИРУЕМЫЕ УСТАВКИ
+# ==============================================================================
+number:
+  - platform: template
+    name: "Порог избытка солнца для старта (Вт)"
+    id: min_pv_surplus
+    web_server:
+      sorting_group_id: grp_thresholds
+      sorting_weight: 11
+    min_value: 1000
+    max_value: 3500
+    step: 100
+    initial_value: 2000
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: "Вт"
+    on_value:
+      - lambda: |-
+          if (id(lock_surplus).state) {
+            id(safe_min_surplus) = x;
+            id(unlock_timeout_sec) = 180;
+          } else if (x != id(safe_min_surplus)) {
+            id(min_pv_surplus).publish_state(id(safe_min_surplus));
+          }
+
+  - platform: template
+    name: "Мин. SOC АКБ для старта от солнца (%)"
+    id: min_soc_sun
+    web_server:
+      sorting_group_id: grp_thresholds
+      sorting_weight: 21
+    min_value: 70
+    max_value: 100
+    step: 5
+    initial_value: 90
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: "%"
+    on_value:
+      - lambda: |-
+          if (id(lock_soc_sun).state) {
+            id(safe_soc_sun) = x;
+            id(unlock_timeout_sec) = 180;
+          } else if (x != id(safe_soc_sun)) {
+            id(min_soc_sun).publish_state(id(safe_soc_sun));
+          }
+
+  - platform: template
+    name: "Мин. SOC АКБ для старта от сети (%)"
+    id: min_soc_grid
+    web_server:
+      sorting_group_id: grp_thresholds
+      sorting_weight: 31
+    min_value: 60
+    max_value: 100
+    step: 5
+    initial_value: 85
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: "%"
+    on_value:
+      - lambda: |-
+          if (id(lock_soc_grid).state) {
+            id(safe_soc_grid) = x;
+            id(unlock_timeout_sec) = 180;
+          } else if (x != id(safe_soc_grid)) {
+            id(min_soc_grid).publish_state(id(safe_soc_grid));
+          }
+
+  - platform: template
+    name: "Анти-дребезг контактора (мин)"
+    id: min_hold_minutes
+    web_server:
+      sorting_group_id: grp_thresholds
+      sorting_weight: 41
+    min_value: 3
+    max_value: 30
+    step: 1
+    initial_value: 10
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: "мин"
+    on_value:
+      - lambda: |-
+          if (id(lock_hold_min).state) {
+            id(safe_hold_min) = x;
+            id(unlock_timeout_sec) = 180;
+          } else if (x != id(safe_hold_min)) {
+            id(min_hold_minutes).publish_state(id(safe_hold_min));
+          }
+
+  - platform: template
+    name: "Отключение при падении сети (<= В)"
+    id: min_grid_v
+    web_server:
+      sorting_group_id: grp_safety
+      sorting_weight: 11
+    min_value: 160
+    max_value: 205
+    step: 5
+    initial_value: 180
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: "В"
+    on_value:
+      - lambda: |-
+          if (id(lock_grid_min).state) {
+            id(safe_grid_min_v) = x;
+            id(unlock_timeout_sec) = 180;
+          } else if (x != id(safe_grid_min_v)) {
+            id(min_grid_v).publish_state(id(safe_grid_min_v));
+          }
+
+  - platform: template
+    name: "Аварийное отключение: SOC АКБ (<= %)"
+    id: crit_bat_soc
+    web_server:
+      sorting_group_id: grp_safety
+      sorting_weight: 21
+    min_value: 15
+    max_value: 60
+    step: 5
+    initial_value: 30
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: "%"
+    on_value:
+      - lambda: |-
+          if (id(lock_crit_soc).state) {
+            id(safe_crit_soc) = x;
+            id(unlock_timeout_sec) = 180;
+          } else if (x != id(safe_crit_soc)) {
+            id(crit_bat_soc).publish_state(id(safe_crit_soc));
+          }
+
+script:
+  - id: stop_boiler
+    then:
+      - lambda: |-
+          id(heating_active) = false;
+          id(state_hold_sec) = (int)(id(safe_hold_min) * 60);
+      - switch.turn_off: boiler_relay
+      - output.turn_off: led_red
+      - select.set:
+          id: work_mode
+          option: "Выключено"
+
+interval:
+  # 1. Опрос мастера (192.168.1.113) и стиральной машины (192.168.1.89) каждые 10 секунд
+  - interval: 10s
+    then:
+      - http_request.get:
+          url: "http://192.168.1.113/sensor/%D0%A1%D0%BE%D0%BB%D0%BD%D1%86%D0%B5%20%28%D0%92%D1%82%29"
+          request_headers:
+            Authorization: "Basic YWRtaW46MTIzNDU2Nzg="
+          capture_response: true
+          on_response:
+            then:
+              - lambda: |-
+                  if (response->status_code == 200) {
+                    id(master_online) = true;
+                    auto pos = body.find("\"value\":");
+                    if (pos != std::string::npos) id(pv_power) = atof(body.substr(pos + 8).c_str());
+                  } else {
+                    id(master_online) = false;
+                  }
+          on_error:
+            - lambda: 'id(master_online) = false;'
+
+      - http_request.get:
+          url: "http://192.168.1.113/sensor/%D0%9D%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0%20%D0%B4%D0%BE%D0%BC%D0%B0%20%28%D0%92%D1%82%29"
+          request_headers:
+            Authorization: "Basic YWRtaW46MTIzNDU2Nzg="
+          capture_response: true
+          on_response:
+            then:
+              - lambda: |-
+                  if (response->status_code == 200) {
+                    auto pos = body.find("\"value\":");
+                    if (pos != std::string::npos) id(load_power) = atof(body.substr(pos + 8).c_str());
+                  }
+
+      - http_request.get:
+          url: "http://192.168.1.113/sensor/%D0%97%D0%B0%D1%80%D1%8F%D0%B4%20%D0%90%D0%9A%D0%91%20%28%25%29"
+          request_headers:
+            Authorization: "Basic YWRtaW46MTIzNDU2Nzg="
+          capture_response: true
+          on_response:
+            then:
+              - lambda: |-
+                  if (response->status_code == 200) {
+                    auto pos = body.find("\"value\":");
+                    if (pos != std::string::npos) id(bat_soc) = atof(body.substr(pos + 8).c_str());
+                  }
+
+      - http_request.get:
+          url: "http://192.168.1.113/sensor/%D0%A1%D0%B5%D1%82%D1%8C%20%28%D0%92%29"
+          request_headers:
+            Authorization: "Basic YWRtaW46MTIzNDU2Nzg="
+          capture_response: true
+          on_response:
+            then:
+              - lambda: |-
+                  if (response->status_code == 200) {
+                    auto pos = body.find("\"value\":");
+                    if (pos != std::string::npos) id(grid_v) = atof(body.substr(pos + 8).c_str());
+                  }
+
+      - http_request.get:
+          url: "http://192.168.1.89/binary_sensor/%D0%91%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0%20%D0%B1%D0%BE%D0%B9%D0%BB%D0%B5%D1%80%D0%B0%20%28%D0%A1%D1%82%D0%B8%D1%80%D0%BA%D0%B0%20%D0%B0%D0%BA%D1%82%D0%B8%D0%B2%D0%BD%D0%B0%29"
+          request_headers:
+            Authorization: "Basic YWRtaW46MTIzNDU2Nzg="
+          capture_response: true
+          on_response:
+            then:
+              - lambda: |-
+                  if (response->status_code == 200) {
+                    id(washer_online) = true;
+                    id(washer_busy) = (body.find("\"value\":true") != std::string::npos);
+                  } else {
+                    id(washer_online) = false;
+                    id(washer_busy) = false;
+                  }
+          on_error:
+            - lambda: |-
+                id(washer_online) = false;
+                id(washer_busy) = false;
+
+  # 2. Логика управления бойлером и жёсткая защита АКБ (каждые 15 секунд)
+  - interval: 15s
+    then:
+      - lambda: |-
+          // Авто-защёлка предохранителей через 3 мин
+          if (id(unlock_timeout_sec) > 0) {
+            id(unlock_timeout_sec) -= 15;
+            if (id(unlock_timeout_sec) <= 0) {
+              id(unlock_timeout_sec) = 0;
+              id(lock_surplus).turn_off();
+              id(lock_soc_sun).turn_off();
+              id(lock_soc_grid).turn_off();
+              id(lock_hold_min).turn_off();
+              id(lock_grid_min).turn_off();
+              id(lock_crit_soc).turn_off();
+            }
+          }
+
+          id(state_hold_sec) += 15;
+
+          std::string mode = id(work_mode).current_option();
+          if (mode == "Выключено") return;
+
+          // 1. ЖЁСТКАЯ ЗАЩИТА АКБ: нет связи с мастером, пропала сеть или критический разряд АКБ -> МГНОВЕННЫЙ СТОП
+          if (!id(master_online) || id(grid_v) <= id(safe_grid_min_v) || id(bat_soc) <= id(safe_crit_soc)) {
+            if (id(heating_active)) {
+              ESP_LOGW("boiler", "Аварийная остановка бойлера: защита АКБ / пропала городская сеть.");
+              id(heating_active) = false;
+              id(state_hold_sec) = 0;
+              id(boiler_relay).turn_off();
+              id(led_red).turn_on();
+            }
+            return;
+          } else {
+            id(led_red).turn_off();
+          }
+
+          // 2. ПРИОРИТЕТ СТИРАЛЬНОЙ МАШИНЫ: если стиралка активна -> мгновенно уступаем мощность
+          if (id(washer_busy)) {
+            if (id(heating_active)) {
+              ESP_LOGI("boiler", "Пауза нагрева: запустилась стиральная машина.");
+              id(heating_active) = false;
+              id(state_hold_sec) = 0;
+              id(boiler_relay).turn_off();
+            }
+            return;
+          }
+
+          if (mode == "Ручной (Всегда ВКЛ)") {
+            if (!id(heating_active)) {
+              id(heating_active) = true;
+              id(boiler_relay).turn_on();
+            }
+            return;
+          }
+
+          // 3. АВТОМАТИЧЕСКИЕ РЕЖИМЫ (с учётом анти-дребезга контактора)
+          int min_hold = (int)(id(safe_hold_min) * 60);
+          if (id(state_hold_sec) < min_hold) return;
+
+          // Расчёт чистого избытка солнца (если бойлер уже греет, вычитаем его ~2000 Вт из нагрузки дома)
+          float base_load = id(heating_active) ? (id(load_power) - 2000.0f) : id(load_power);
+          if (base_load < 0) base_load = 0;
+          float surplus = id(pv_power) - base_load;
+
+          bool want_heat = false;
+          if (mode == "Авто: Только избыток солнца") {
+            // Гистерезис выключения -300 Вт, чтобы не отключаться на границе
+            float threshold = id(heating_active) ? (id(safe_min_surplus) - 300.0f) : id(safe_min_surplus);
+            want_heat = (surplus >= threshold) && (id(bat_soc) >= id(safe_soc_sun));
+          } else if (mode == "Авто: Солнце + Сеть") {
+            bool sun_ok = (surplus >= id(safe_min_surplus)) && (id(bat_soc) >= id(safe_soc_sun));
+            bool grid_ok = (id(bat_soc) >= id(safe_soc_grid));
+            want_heat = sun_ok || grid_ok;
+          }
+
+          if (want_heat && !id(heating_active)) {
+            ESP_LOGI("boiler", "Старт нагрева бойлера.");
+            id(heating_active) = true;
+            id(state_hold_sec) = 0;
+            id(boiler_relay).turn_on();
+          } else if (!want_heat && id(heating_active)) {
+            ESP_LOGI("boiler", "Остановка нагрева бойлера (условия солнца/сети сняты).");
+            id(heating_active) = false;
+            id(state_hold_sec) = 0;
+            id(boiler_relay).turn_off();
+          }
+
+  # 3. Учёт моточасов нагрева (раз в минуту)
+  - interval: 60s
+    then:
+      - lambda: |-
+          if (id(heating_active)) {
+            id(heat_minutes_total) += 1;
+          }
