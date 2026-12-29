@@ -1,6 +1,13 @@
 esphome:
   name: washer-thr320
-  friendly_name: Стиральная машина LG
+  friendly_name: "Стиральная машина LG"
+  on_boot:
+    priority: 800
+    then:
+      - switch.turn_off: washer_relay
+      - select.set:
+          id: work_mode
+          option: "Выключено"
 
 esp32:
   board: esp32dev
@@ -17,6 +24,10 @@ ota:
 wifi:
   ssid: "Keenetic-7950"
   password: "SjyKSmYF"
+  manual_ip:
+    static_ip: 192.168.1.89
+    gateway: 192.168.1.1
+    subnet: 255.255.255.0
   ap:
     ssid: "Washer-THR320-Fallback"
     password: "password123"
@@ -25,6 +36,43 @@ captive_portal:
 
 web_server:
   port: 80
+  version: 3
+
+http_request:
+  useragent: esphome/washer-thr320
+  timeout: 5s
+
+globals:
+  - id: cycle_active
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: cycle_elapsed_min
+    type: int
+    restore_value: no
+    initial_value: '0'
+  - id: low_load_counter_min
+    type: int
+    restore_value: no
+    initial_value: '0'
+  - id: pv_power
+    type: float
+    initial_value: '0'
+  - id: load_power
+    type: float
+    initial_value: '0'
+  - id: bat_soc
+    type: float
+    initial_value: '0'
+  - id: bat_v
+    type: float
+    initial_value: '26.0'
+  - id: grid_v
+    type: float
+    initial_value: '0'
+  - id: master_online
+    type: bool
+    initial_value: 'false'
 
 status_led:
   pin:
@@ -39,13 +87,6 @@ output:
     pin: GPIO16
     id: led_red
 
-switch:
-  - platform: gpio
-    pin: GPIO4
-    id: washer_relay
-    name: "Контактор стиральной машины"
-    restore_mode: ALWAYS_OFF
-
 binary_sensor:
   - platform: gpio
     pin:
@@ -54,6 +95,340 @@ binary_sensor:
         input: true
         pullup: true
       inverted: true
-    name: "Кнопка THR320"
+    name: "Кнопка на корпусе"
     on_press:
-      - switch.toggle: washer_relay
+      then:
+        - if:
+            condition:
+              lambda: 'return id(work_mode).current_option() == "Выключено";'
+            then:
+              - select.set:
+                  id: work_mode
+                  option: "Ручной (Всегда ВКЛ)"
+            else:
+              - script.execute: stop_and_reset_cycle
+
+  - platform: template
+    name: "Блокировка бойлера (Стирка активна)"
+    id: boiler_block_active
+    lambda: 'return id(cycle_active);'
+
+switch:
+  - platform: gpio
+    pin: GPIO4
+    id: washer_relay
+    name: "Реле контактора (Hager)"
+    restore_mode: ALWAYS_OFF
+    on_turn_on:
+      - output.turn_on: led_green
+    on_turn_off:
+      - output.turn_off: led_green
+
+  - platform: template
+    name: "Авто-определение конца стирки (по нагрузке < 250 Вт)"
+    id: auto_early_stop_enable
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+
+select:
+  - platform: template
+    name: "Режим работы стиралки"
+    id: work_mode
+    options:
+      - "Выключено"
+      - "Ручной (Всегда ВКЛ)"
+      - "Авто-ожидание"
+    initial_option: "Выключено"
+    optimistic: true
+    on_value:
+      then:
+        - if:
+            condition:
+              lambda: 'return x == "Выключено";'
+            then:
+              - script.execute: stop_and_reset_cycle
+        - if:
+            condition:
+              lambda: 'return x == "Ручной (Всегда ВКЛ)";'
+            then:
+              - lambda: |-
+                  id(cycle_active) = true;
+                  id(cycle_elapsed_min) = 0;
+              - switch.turn_on: washer_relay
+        - if:
+            condition:
+              lambda: 'return x == "Авто-ожидание";'
+            then:
+              - lambda: |-
+                  id(cycle_active) = false;
+                  id(cycle_elapsed_min) = 0;
+              - switch.turn_off: washer_relay
+
+number:
+  - platform: template
+    name: "Порог солнца для старта (Вт)"
+    id: min_pv_start
+    min_value: 500
+    max_value: 4000
+    step: 100
+    initial_value: 1500
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: "Вт"
+
+  - platform: template
+    name: "Мин. SOC АКБ для старта от солнца (%)"
+    id: min_soc_pv_start
+    min_value: 30
+    max_value: 100
+    step: 5
+    initial_value: 60
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: "%"
+
+  - platform: template
+    name: "Мин. SOC АКБ для старта от сети (%)"
+    id: min_soc_grid_start
+    min_value: 50
+    max_value: 100
+    step: 5
+    initial_value: 85
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: "%"
+
+  - platform: template
+    name: "Страховочный таймер цикла (мин)"
+    id: max_cycle_minutes
+    min_value: 30
+    max_value: 240
+    step: 10
+    initial_value: 150
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: "мин"
+
+  - platform: template
+    name: "Аварийное отключение: SOC АКБ (<= %)"
+    id: crit_bat_soc
+    min_value: 10
+    max_value: 50
+    step: 5
+    initial_value: 25
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: "%"
+
+  - platform: template
+    name: "Аварийное отключение: Напряжение АКБ (<= В)"
+    id: crit_bat_v
+    min_value: 21.0
+    max_value: 25.0
+    step: 0.2
+    initial_value: 23.0
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: "В"
+
+button:
+  - platform: template
+    name: "Завершить / Сбросить цикл"
+    id: btn_reset_cycle
+    on_press:
+      - script.execute: stop_and_reset_cycle
+
+sensor:
+  - platform: template
+    name: "СЭС: Мощность солнца"
+    id: disp_pv_power
+    unit_of_measurement: "Вт"
+    accuracy_decimals: 0
+    lambda: 'return id(pv_power);'
+
+  - platform: template
+    name: "СЭС: Нагрузка дома"
+    id: disp_load_power
+    unit_of_measurement: "Вт"
+    accuracy_decimals: 0
+    lambda: 'return id(load_power);'
+
+  - platform: template
+    name: "СЭС: Заряд АКБ"
+    id: disp_bat_soc
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    lambda: 'return id(bat_soc);'
+
+  - platform: template
+    name: "СЭС: Напряжение АКБ"
+    id: disp_bat_v
+    unit_of_measurement: "В"
+    accuracy_decimals: 1
+    lambda: 'return id(bat_v);'
+
+  - platform: template
+    name: "СЭС: Напряжение сети"
+    id: disp_grid_v
+    unit_of_measurement: "В"
+    accuracy_decimals: 0
+    lambda: 'return id(grid_v);'
+
+  - platform: template
+    name: "Осталось времени цикла"
+    id: disp_remaining_min
+    unit_of_measurement: "мин"
+    accuracy_decimals: 0
+    lambda: |-
+      if (!id(cycle_active)) return 0;
+      int rem = (int)id(max_cycle_minutes).state - id(cycle_elapsed_min);
+      return rem > 0 ? rem : 0;
+
+text_sensor:
+  - platform: template
+    name: "Статус автоматики"
+    id: automation_status
+    lambda: |-
+      if (!id(master_online)) return {"Нет связи с СЭС (192.168.1.113)"};
+      if (id(work_mode).current_option() == "Выключено") return {"Выключено (Розетка обесточена)"};
+      if (id(work_mode).current_option() == "Ручной (Всегда ВКЛ)") return {"Ручной режим / ThinQ (Бойлер заблокирован)"};
+      if (id(cycle_active)) return {"Идёт стирка (Бойлер заблокирован)"};
+      return {"Ожидание солнца или сети..."};
+
+script:
+  - id: stop_and_reset_cycle
+    then:
+      - lambda: |-
+          id(cycle_active) = false;
+          id(cycle_elapsed_min) = 0;
+          id(low_load_counter_min) = 0;
+      - switch.turn_off: washer_relay
+      - output.turn_off: led_red
+      - select.set:
+          id: work_mode
+          option: "Выключено"
+
+interval:
+  - interval: 10s
+    then:
+      - http_request.get:
+          url: "http://192.168.1.113/sensor/must_pv_power"
+          request_headers:
+            Authorization: "Basic YWRtaW46MTIzNDU2Nzg="
+          capture_response: true
+          on_response:
+            then:
+              - lambda: |-
+                  if (response->status_code == 200) {
+                    id(master_online) = true;
+                    auto pos = body.find("\"value\":");
+                    if (pos != std::string::npos) {
+                      id(pv_power) = atof(body.substr(pos + 8).c_str());
+                    }
+                  } else {
+                    id(master_online) = false;
+                  }
+          on_error:
+            - lambda: 'id(master_online) = false;'
+
+      - http_request.get:
+          url: "http://192.168.1.113/sensor/must_load_power"
+          request_headers:
+            Authorization: "Basic YWRtaW46MTIzNDU2Nzg="
+          capture_response: true
+          on_response:
+            then:
+              - lambda: |-
+                  if (response->status_code == 200) {
+                    auto pos = body.find("\"value\":");
+                    if (pos != std::string::npos) id(load_power) = atof(body.substr(pos + 8).c_str());
+                  }
+
+      - http_request.get:
+          url: "http://192.168.1.113/sensor/bms_soc"
+          request_headers:
+            Authorization: "Basic YWRtaW46MTIzNDU2Nzg="
+          capture_response: true
+          on_response:
+            then:
+              - lambda: |-
+                  if (response->status_code == 200) {
+                    auto pos = body.find("\"value\":");
+                    if (pos != std::string::npos) id(bat_soc) = atof(body.substr(pos + 8).c_str());
+                  }
+
+      - http_request.get:
+          url: "http://192.168.1.113/sensor/bms_v"
+          request_headers:
+            Authorization: "Basic YWRtaW46MTIzNDU2Nzg="
+          capture_response: true
+          on_response:
+            then:
+              - lambda: |-
+                  if (response->status_code == 200) {
+                    auto pos = body.find("\"value\":");
+                    if (pos != std::string::npos) id(bat_v) = atof(body.substr(pos + 8).c_str());
+                  }
+
+      - http_request.get:
+          url: "http://192.168.1.113/sensor/must_grid_v"
+          request_headers:
+            Authorization: "Basic YWRtaW46MTIzNDU2Nzg="
+          capture_response: true
+          on_response:
+            then:
+              - lambda: |-
+                  if (response->status_code == 200) {
+                    auto pos = body.find("\"value\":");
+                    if (pos != std::string::npos) id(grid_v) = atof(body.substr(pos + 8).c_str());
+                  }
+
+  - interval: 15s
+    then:
+      - lambda: |-
+          if (id(cycle_active) && id(master_online)) {
+            if (id(bat_soc) <= id(crit_bat_soc).state || id(bat_v) <= id(crit_bat_v).state) {
+              ESP_LOGW("washer", "КРИТИЧЕСКИЙ РАЗРЯД АКБ! Аварийное отключение.");
+              id(led_red).turn_on();
+              id(stop_and_reset_cycle).execute();
+              return;
+            }
+          }
+
+          if (id(work_mode).current_option() == "Авто-ожидание" && !id(cycle_active) && id(master_online)) {
+            bool sun_ok = (id(pv_power) >= id(min_pv_start).state) && (id(bat_soc) >= id(min_soc_pv_start).state);
+            bool grid_ok = (id(grid_v) > 180.0) && (id(bat_soc) >= id(min_soc_grid_start).state);
+
+            if (sun_ok || grid_ok) {
+              ESP_LOGI("washer", "Условия выполнены! Запуск стиральной машины и блокировка бойлера.");
+              id(cycle_active) = true;
+              id(cycle_elapsed_min) = 0;
+              id(low_load_counter_min) = 0;
+              id(washer_relay).turn_on();
+            }
+          }
+
+  - interval: 60s
+    then:
+      - lambda: |-
+          if (id(cycle_active) && id(work_mode).current_option() == "Авто-ожидание") {
+            id(cycle_elapsed_min) += 1;
+
+            if (id(auto_early_stop_enable).state && id(cycle_elapsed_min) >= 40 && id(master_online)) {
+              if (id(load_power) < 250.0) {
+                id(low_load_counter_min) += 1;
+                if (id(low_load_counter_min) >= 5) {
+                  ESP_LOGI("washer", "Досрочное завершение цикла по падению нагрузки дома.");
+                  id(stop_and_reset_cycle).execute();
+                  return;
+                }
+              } else {
+                id(low_load_counter_min) = 0;
+              }
+            }
+
+            if (id(cycle_elapsed_min) >= (int)id(max_cycle_minutes).state) {
+              ESP_LOGI("washer", "Таймер цикла истёк. Завершение и разблокировка бойлера.");
+              id(stop_and_reset_cycle).execute();
+            }
+          }
