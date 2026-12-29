@@ -29,6 +29,7 @@ esp32:
     type: arduino
 
 logger:
+  level: INFO
 
 api:
 
