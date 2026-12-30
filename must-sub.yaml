@@ -32,6 +32,9 @@ safe_mode:
 wifi:
   ssid: "Keenetic-7950"
   password: "SjyKSmYF"
+  power_save_mode: none
+  fast_connect: true
+  reboot_timeout: 0s
   ap:
     ssid: "Must-PV18-Fallback"
     password: "password123"
@@ -622,6 +625,12 @@ sensor:
     web_server:
       sorting_group_id: grp_inverter
       sorting_weight: 90
+  - platform: wifi_signal
+    name: "Сигнал Wi-Fi (dBm)"
+    update_interval: 30s
+    web_server:
+      sorting_group_id: grp_inverter
+      sorting_weight: 91
 
 select:
   - platform: modbus_controller
