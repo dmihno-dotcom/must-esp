@@ -168,6 +168,10 @@ globals:
     type: float
     restore_value: yes
     initial_value: '200.0'
+  - id: safe_max_sol_load
+    type: float
+    restore_value: yes
+    initial_value: '2700.0'
   - id: safe_total_charge_a
     type: float
     restore_value: yes
@@ -894,6 +898,26 @@ number:
       sorting_group_id: grp_thresholds
       sorting_weight: 5
 
+  - platform: template
+    name: "Макс. нагрузка SOL (Вт)"
+    id: cfg_max_sol_load
+    optimistic: true
+    restore_value: false
+    unit_of_measurement: "Вт"
+    min_value: 1500
+    max_value: 3500
+    step: 100
+    mode: box
+    initial_value: 2700
+    on_value:
+      - lambda: |-
+          if (id(unlock_thresholds).state) {
+            id(safe_max_sol_load) = x;
+          }
+    web_server:
+      sorting_group_id: grp_thresholds
+      sorting_weight: 6
+
 interval:
   - interval: 20s
     then:
@@ -1052,6 +1076,7 @@ interval:
           float soc_on = id(safe_soc_sol_on);
           float soc_off = id(safe_soc_uti_off);
           float pv_margin = id(safe_pv_margin);
+          float max_sol_load = id(safe_max_sol_load);
 
           if (mode_idx.has_value() && mode_idx.value() == 2) {
             if (id(min_sol_hold_ticks) < 15) id(min_sol_hold_ticks) += 1;
@@ -1060,7 +1085,9 @@ interval:
           }
 
           bool bat_ready = (bms_ok && v >= v_on && soc >= soc_on);
-          bool sun_ready = ((pv - load) > pv_margin);
+          bool load_overload = (grid_present && (load > max_sol_load));
+          bool load_ok_for_sol = (!grid_present || (load <= (max_sol_load - 300.0f)));
+          bool sun_ready = (((pv - load) > pv_margin) && load_ok_for_sol);
           bool can_run_solar = (bat_ready && sun_ready);
 
           if (can_run_solar) {
@@ -1076,7 +1103,7 @@ interval:
             call.perform();
             id(sub_status_text).publish_state("Переход в SOL (солнце стабильно)");
           } else if (mode_idx.has_value() && mode_idx.value() == 2) {
-            bool hard_drop = (v <= (v_off - 0.2) || (bms_ok && soc <= (soc_off - 2.0)));
+            bool hard_drop = (v <= (v_off - 0.2) || (bms_ok && soc <= (soc_off - 2.0))) || load_overload;
             bool soft_drop = (id(min_sol_hold_ticks) >= 15 && (v <= v_off || (bms_ok && soc <= soc_off) || (pv < load && v < (v_on - 0.1))));
             if (hard_drop || soft_drop) {
               id(sun_ready_ticks) = 0;
@@ -1084,7 +1111,13 @@ interval:
               auto call = id(must_work_mode).make_call();
               call.set_option("UTI");
               call.perform();
-              id(sub_status_text).publish_state("Возврат в UTI (сохраняем резерв АКБ)");
+              if (load_overload) {
+                char obuf[64];
+                snprintf(obuf, sizeof(obuf), "Возврат в UTI (нагрузка > %.0f Вт)", max_sol_load);
+                id(sub_status_text).publish_state(obuf);
+              } else {
+                id(sub_status_text).publish_state("Возврат в UTI (сохраняем резерв АКБ)");
+              }
             } else if (!bms_ok) {
               id(sub_status_text).publish_state("SOL (резервный контроль по В инвертора)");
             } else {
