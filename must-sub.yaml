@@ -432,7 +432,7 @@ sensor:
       sorting_group_id: grp_energy
       sorting_weight: 3
   - platform: total_daily_energy
-    name: "Дом за сегодня"
+    name: "Итого дом сегодня"
     power_id: must_load_power
     unit_of_measurement: "кВт·ч"
     accuracy_decimals: 2
@@ -440,9 +440,9 @@ sensor:
       - multiply: 0.001
     web_server:
       sorting_group_id: grp_energy
-      sorting_weight: 4
+      sorting_weight: 8
   - platform: integration
-    name: "Дом всего"
+    name: "Итого дом всего"
     id: load_energy_total
     sensor: must_load_power
     time_unit: h
@@ -453,7 +453,7 @@ sensor:
       - multiply: 0.001
     web_server:
       sorting_group_id: grp_energy
-      sorting_weight: 5
+      sorting_weight: 9
 
   - platform: template
     id: load_power_sun
@@ -475,7 +475,7 @@ sensor:
       - multiply: 0.001
     web_server:
       sorting_group_id: grp_energy
-      sorting_weight: 6
+      sorting_weight: 4
 
   - platform: integration
     name: "Дом солнце всего"
@@ -489,7 +489,7 @@ sensor:
       - multiply: 0.001
     web_server:
       sorting_group_id: grp_energy
-      sorting_weight: 7
+      sorting_weight: 5
 
   - platform: total_daily_energy
     name: "Дом сеть сегодня"
@@ -501,7 +501,7 @@ sensor:
       - multiply: 0.001
     web_server:
       sorting_group_id: grp_energy
-      sorting_weight: 8
+      sorting_weight: 6
 
   - platform: integration
     name: "Дом сеть всего"
@@ -515,7 +515,7 @@ sensor:
       - multiply: 0.001
     web_server:
       sorting_group_id: grp_energy
-      sorting_weight: 9
+      sorting_weight: 7
   - platform: jk_bms_ble
     jk_bms_ble_id: bms0
     state_of_charge:
