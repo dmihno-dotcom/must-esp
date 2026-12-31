@@ -1014,7 +1014,7 @@ interval:
           bool is_uti_mode = (mode_idx.has_value() && mode_idx.value() == 1);
           bool uti_hw_ok = (!id(must_work_state).has_state() || work_state != 2);
           bool freq_ok = (!id(must_grid_freq).has_state() || grid_f < 1.0 || (grid_f >= 45.0 && grid_f <= 55.0));
-          bool ac_in_ok = is_uti_mode ? uti_hw_ok : freq_ok;
+          bool ac_in_ok = is_uti_mode ? uti_hw_ok : true;
           bool uti_discharging = (is_uti_mode && bp < -50.0);
           bool grid_raw = (grid_v > 150.0 && ac_in_ok && !uti_discharging);
           if (grid_raw) {
@@ -1026,11 +1026,7 @@ interval:
 
           char grid_buf[48];
           if (!grid_present) {
-            if (grid_v <= 150.0) {
-              snprintf(grid_buf, sizeof(grid_buf), "Отключена (%.1f В)", grid_v);
-            } else {
-              snprintf(grid_buf, sizeof(grid_buf), "Отключена");
-            }
+            snprintf(grid_buf, sizeof(grid_buf), "Отключена (%.0fВ / %.1fГц)", grid_v, grid_f);
           } else {
             snprintf(grid_buf, sizeof(grid_buf), "Есть (%.1f В)", grid_v);
           }
