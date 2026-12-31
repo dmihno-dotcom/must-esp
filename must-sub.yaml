@@ -411,7 +411,7 @@ sensor:
   - platform: total_daily_energy
     name: "Солнце за сегодня"
     power_id: must_pv_power
-    unit_of_measurement: "kWh"
+    unit_of_measurement: "кВт·ч"
     accuracy_decimals: 2
     filters:
       - multiply: 0.001
@@ -424,7 +424,7 @@ sensor:
     sensor: must_pv_power
     time_unit: h
     restore: true
-    unit_of_measurement: "kWh"
+    unit_of_measurement: "кВт·ч"
     accuracy_decimals: 2
     filters:
       - multiply: 0.001
@@ -434,7 +434,7 @@ sensor:
   - platform: total_daily_energy
     name: "Дом за сегодня"
     power_id: must_load_power
-    unit_of_measurement: "kWh"
+    unit_of_measurement: "кВт·ч"
     accuracy_decimals: 2
     filters:
       - multiply: 0.001
@@ -447,7 +447,7 @@ sensor:
     sensor: must_load_power
     time_unit: h
     restore: true
-    unit_of_measurement: "kWh"
+    unit_of_measurement: "кВт·ч"
     accuracy_decimals: 2
     filters:
       - multiply: 0.001
