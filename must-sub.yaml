@@ -33,7 +33,6 @@ wifi:
   ssid: "Keenetic-7950"
   password: "SjyKSmYF"
   power_save_mode: none
-  fast_connect: true
   reboot_timeout: 0s
   ap:
     ssid: "Must-PV18-Fallback"

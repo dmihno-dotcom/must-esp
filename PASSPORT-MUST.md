@@ -9,7 +9,7 @@
 * **Солнечный массив:** 6 панелей `JinkoSolar JKM445-470N-48HL4M-BDV-Z2-EU-UA` (`Vmp ~30.5–31.5 В`, `Voc ~36–37 В`, `Imp ~14.7–14.9 А`) в постоянном последовательном соединении **6S** (`Vmp ~185 В`, ток `~14.8 А` — оптимально под лимит MPPT `18 А`).
 * **АКБ:** `LG Chem E63 7S 240 А·ч` (`21.7–28.7 В`, `~6.2 кВт·ч`; в планах вторая параллельная сборка `240 А·ч`).
 * **BMS:** `JK-B2A8S20P` (активный балансир `2 А`). Связь: BLE, MAC: `C8:47:80:4F:57:53`, протокол `JK02_32S`, пароль `123456` (не держать мобильное приложение JK BMS в фоне, чтобы не занимать BLE-канал).
-* **Контроллер:** `ESP32-S` (MAC Wi-Fi: `7c:d5:44:24:73:50`), фреймворк `esp-idf` (`BLE_ONLY`, без Classic BT, без `captive_portal`, отключены `safe_mode` и `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE` для надёжной фиксации OTA). Для стабильной работы Wi-Fi одновременно с BLE включены `power_save_mode: none`, `fast_connect: true`, ускоренный `reboot_timeout` и мониторинг уровня сигнала Wi-Fi.
+* **Контроллер:** `ESP32-S` (MAC Wi-Fi: `7c:d5:44:24:73:50`), фреймворк `esp-idf` (`BLE_ONLY`, без Classic BT, без `captive_portal`, отключены `safe_mode` и `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE` для надёжной фиксации OTA). Для стабильной работы Wi-Fi одновременно с BLE включены `power_save_mode: none` и `reboot_timeout: 60s` (без `fast_connect` для надёжного старта с BLE) и мониторинг уровня сигнала Wi-Fi.
 
 ## 2. СЕТЬ, ДОСТУП И ПРОШИВКА (OTA)
 * **Единый вход на ESP32 (из дома по Wi-Fi и с телефона / работы):** `https://mast.must-solar.keenetic.pro` (KeenDNS «Через облако», внутренний протокол **HTTP**, порт TCP **80**, прокси на `192.168.1.113`; локально дома: `http://192.168.1.113` или `http://must-pv18-sub.local`).
