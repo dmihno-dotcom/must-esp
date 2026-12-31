@@ -6,7 +6,7 @@
 
 | Узел | Оборудование | Локальный IP | Внешний адрес (KeenDNS) | Конфигурация | Паспорт узла |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Мастер СЭС** (`must-pv18-sub`) | ESP32 + Must PV18-3624 PRO + JK BMS (BLE) + 6× Jinko 445-470N (6S) | `http://192.168.1.113` | `https://mast.must-solar.keenetic.pro` | [`must-sub.yaml`](must-sub.yaml) | [`PASSPORT-MUST.md`](PASSPORT-MUST.md) |
+| **Мастер СЭС** (`must-pv18-sub`) | ESP32 + Must PV18-3624 PRO + JK BMS (BLE) + 8× Jinko 445-470N (8S) | `http://192.168.1.113` | `https://mast.must-solar.keenetic.pro` | [`must-sub.yaml`](must-sub.yaml) | [`PASSPORT-MUST.md`](PASSPORT-MUST.md) |
 | **Стиральная машина** (`washer-thr320`) | Sonoff THR320 + Hager ESC225 (25А) + LG F2X5FS5W | `http://192.168.1.89` | `https://washer-thr320.must-solar.keenetic.pro` | [`washer-thr320.yaml`](washer-thr320.yaml) | [`PASSPORT-WASHER.md`](PASSPORT-WASHER.md) |
 | **Бойлер** (`boiler-thr320`) | Sonoff THR320 + Hager ESC225 (25А) + Comfee CLD80 (2 кВт) | `http://192.168.1.90` | `https://boiler-thr320.must-solar.keenetic.pro` | [`boiler-thr320.yaml`](boiler-thr320.yaml) | [`PASSPORT-BOILER.md`](PASSPORT-BOILER.md) |
 
