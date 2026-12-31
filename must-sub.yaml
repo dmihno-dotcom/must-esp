@@ -1009,7 +1009,7 @@ interval:
 
           bool is_uti_mode = (mode_idx.has_value() && mode_idx.value() == 1);
           bool uti_hw_ok = (!id(must_work_state).has_state() || work_state != 2);
-          bool freq_ok = (id(must_grid_freq).has_state() && grid_f >= 48.0 && grid_f <= 52.0);
+          bool freq_ok = (!id(must_grid_freq).has_state() || grid_f < 1.0 || (grid_f >= 45.0 && grid_f <= 55.0));
           bool ac_in_ok = is_uti_mode ? uti_hw_ok : (uti_hw_ok && freq_ok);
           bool discharging_no_sun = (bp < -50.0 && pv < 50.0);
           bool uti_discharging = (is_uti_mode && bp < -50.0);
