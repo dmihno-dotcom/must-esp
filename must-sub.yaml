@@ -136,6 +136,10 @@ globals:
     type: int
     restore_value: no
     initial_value: '0'
+  - id: grid_off_ticks
+    type: int
+    restore_value: no
+    initial_value: '2'
   - id: min_sol_hold_ticks
     type: int
     restore_value: no
@@ -1011,9 +1015,14 @@ interval:
           bool uti_hw_ok = (!id(must_work_state).has_state() || work_state != 2);
           bool freq_ok = (!id(must_grid_freq).has_state() || grid_f < 1.0 || (grid_f >= 45.0 && grid_f <= 55.0));
           bool ac_in_ok = is_uti_mode ? uti_hw_ok : freq_ok;
-          bool discharging_no_sun = (bp < -50.0 && pv < 50.0);
           bool uti_discharging = (is_uti_mode && bp < -50.0);
-          bool grid_present = (grid_v > 150.0 && ac_in_ok && !discharging_no_sun && !uti_discharging);
+          bool grid_raw = (grid_v > 150.0 && ac_in_ok && !uti_discharging);
+          if (grid_raw) {
+            id(grid_off_ticks) = 0;
+          } else if (id(grid_off_ticks) < 10) {
+            id(grid_off_ticks) += 1;
+          }
+          bool grid_present = (id(grid_off_ticks) < 2);
 
           char grid_buf[48];
           if (!grid_present) {
