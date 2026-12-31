@@ -67,16 +67,16 @@ web_server:
       name: "1. Главное и пресеты"
       sorting_weight: 10
     - id: grp_energy
-      name: "2. Счётчики энергии (кВт·ч)"
+      name: "2. Счётчики кВт·ч"
       sorting_weight: 15
     - id: grp_thresholds
-      name: "3. Настройка порогов SUB"
+      name: "3. Пороги SUB"
       sorting_weight: 20
     - id: grp_bms
-      name: "4. Аккумулятор и 7 ячеек"
+      name: "4. АКБ и 7 ячеек"
       sorting_weight: 30
     - id: grp_inverter
-      name: "5. Инвертор, сеть и система"
+      name: "5. Инвертор и сеть"
       sorting_weight: 40
 
 logger:
@@ -235,7 +235,7 @@ switch:
       sorting_group_id: grp_main
       sorting_weight: 3
   - platform: template
-    name: "Разблокировать пороги SUB"
+    name: "Предохр. порогов SUB"
     id: unlock_thresholds
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
@@ -257,7 +257,7 @@ switch:
       sorting_group_id: grp_thresholds
       sorting_weight: 0
   - platform: template
-    name: "Разблокировать токи заряда"
+    name: "Предохр. токов заряда"
     id: unlock_currents
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
@@ -332,6 +332,8 @@ button:
     on_press:
       - sensor.integration.reset: pv_energy_total
       - sensor.integration.reset: load_energy_total
+      - sensor.integration.reset: load_sun_energy_total
+      - sensor.integration.reset: load_grid_energy_total
       - lambda: |-
           auto now = id(sntp_time).now();
           if (now.is_valid()) {
@@ -453,6 +455,68 @@ sensor:
     web_server:
       sorting_group_id: grp_energy
       sorting_weight: 5
+
+  - platform: template
+    id: load_power_sun
+    internal: true
+    unit_of_measurement: "Вт"
+
+  - platform: template
+    id: load_power_grid
+    internal: true
+    unit_of_measurement: "Вт"
+
+  - platform: total_daily_energy
+    name: "Дом солнце сегодня"
+    id: load_sun_energy_daily
+    power_id: load_power_sun
+    unit_of_measurement: "кВт·ч"
+    accuracy_decimals: 2
+    filters:
+      - multiply: 0.001
+    web_server:
+      sorting_group_id: grp_energy
+      sorting_weight: 6
+
+  - platform: integration
+    name: "Дом солнце всего"
+    id: load_sun_energy_total
+    sensor: load_power_sun
+    time_unit: h
+    restore: true
+    unit_of_measurement: "кВт·ч"
+    accuracy_decimals: 2
+    filters:
+      - multiply: 0.001
+    web_server:
+      sorting_group_id: grp_energy
+      sorting_weight: 7
+
+  - platform: total_daily_energy
+    name: "Дом сеть сегодня"
+    id: load_grid_energy_daily
+    power_id: load_power_grid
+    unit_of_measurement: "кВт·ч"
+    accuracy_decimals: 2
+    filters:
+      - multiply: 0.001
+    web_server:
+      sorting_group_id: grp_energy
+      sorting_weight: 8
+
+  - platform: integration
+    name: "Дом сеть всего"
+    id: load_grid_energy_total
+    sensor: load_power_grid
+    time_unit: h
+    restore: true
+    unit_of_measurement: "кВт·ч"
+    accuracy_decimals: 2
+    filters:
+      - multiply: 0.001
+    web_server:
+      sorting_group_id: grp_energy
+      sorting_weight: 9
   - platform: jk_bms_ble
     jk_bms_ble_id: bms0
     state_of_charge:
@@ -736,7 +800,7 @@ number:
       sorting_group_id: grp_inverter
       sorting_weight: 23
   - platform: template
-    name: "Порог: Включить SOL (В)"
+    name: "Вкл. SOL (В)"
     id: cfg_v_sol_on
     optimistic: true
     restore_value: false
@@ -755,7 +819,7 @@ number:
       sorting_group_id: grp_thresholds
       sorting_weight: 1
   - platform: template
-    name: "Порог: Вернуть UTI (В)"
+    name: "Выкл. SOL (В)"
     id: cfg_v_uti_off
     optimistic: true
     restore_value: false
@@ -774,7 +838,7 @@ number:
       sorting_group_id: grp_thresholds
       sorting_weight: 2
   - platform: template
-    name: "Порог: Включить SOL (%)"
+    name: "Вкл. SOL (%)"
     id: cfg_soc_sol_on
     optimistic: true
     restore_value: false
@@ -793,7 +857,7 @@ number:
       sorting_group_id: grp_thresholds
       sorting_weight: 3
   - platform: template
-    name: "Порог: Вернуть UTI (%)"
+    name: "Выкл. SOL (%)"
     id: cfg_soc_uti_off
     optimistic: true
     restore_value: false
@@ -812,7 +876,7 @@ number:
       sorting_group_id: grp_thresholds
       sorting_weight: 4
   - platform: template
-    name: "Запас солнца над нагрузкой (Вт)"
+    name: "Запас солнца (Вт)"
     id: cfg_pv_margin
     optimistic: true
     restore_value: false
@@ -944,14 +1008,22 @@ interval:
           if (!grid_present) {
             if (pv > load && pv > 50.0) {
               id(home_power_source_text).publish_state("Солнца");
+              id(load_power_sun).publish_state(load);
+              id(load_power_grid).publish_state(0.0f);
             } else {
               id(home_power_source_text).publish_state("АКБ");
+              id(load_power_sun).publish_state(load);
+              id(load_power_grid).publish_state(0.0f);
             }
           } else {
             if (is_sol_or_sbu && pv > 50.0) {
               id(home_power_source_text).publish_state("Солнца");
+              id(load_power_sun).publish_state(load);
+              id(load_power_grid).publish_state(0.0f);
             } else {
               id(home_power_source_text).publish_state("Сети");
+            id(load_power_sun).publish_state(0.0f);
+            id(load_power_grid).publish_state(load);
             }
           }
 
